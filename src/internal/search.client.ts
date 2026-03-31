@@ -2,6 +2,7 @@ export const searchFields = ['category', 'subtitle', 'text', 'title', 'titles'] 
 export const storeFields = [
   'category',
   'href',
+  'searchBoost',
   'searchPriority',
   'subtitle',
   'text',

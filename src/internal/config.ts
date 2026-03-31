@@ -400,6 +400,13 @@ export type Frontmatter = {
   [key: string]: unknown
 }
 
+function getDefaultSearchBoost(href: string | undefined, searchBoost: number | undefined): number {
+  if (typeof searchBoost === 'number') return searchBoost
+  if (!href) return 1
+  const depth = href.split('#')[0]?.split('/').filter(Boolean).length || 1
+  return 1 / depth
+}
+
 export function define(config: define.Options = {}): Config {
   const {
     accentColor = 'light-dark(black, white)',
@@ -493,13 +500,8 @@ export function define(config: define.Options = {}): Config {
         ((_id, _term, storedFields) => {
           const priority = (storedFields?.['searchPriority'] as number | undefined) ?? 1
           const href = storedFields?.['href'] as string | undefined
-          const isDocsPath = href?.startsWith('/docs/')
-          // Treat /docs/ as root for depth calculation (subtract 1)
-          const segments = href ? href.split('/').filter(Boolean).length : 1
-          const depth = isDocsPath ? Math.max(segments - 1, 1) : segments
-          const depthBoost = 1 / Math.max(depth, 1)
-          const docsBoost = isDocsPath ? 1.5 : 1
-          return priority * depthBoost * docsBoost
+          const searchBoost = storedFields?.['searchBoost'] as number | undefined
+          return priority * getDefaultSearchBoost(href, searchBoost)
         }),
       combineWith: search?.combineWith ?? 'AND',
       fuzzy: search?.fuzzy ?? 0.2,

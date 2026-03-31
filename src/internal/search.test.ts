@@ -1,3 +1,6 @@
+import * as fs from 'node:fs'
+import * as os from 'node:os'
+import * as path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import * as Config from './config.js'
 import * as Search from './search.js'
@@ -837,6 +840,7 @@ describe('Search fields and storeFields', () => {
       [
         "category",
         "href",
+        "searchBoost",
         "searchPriority",
         "subtitle",
         "text",
@@ -919,6 +923,7 @@ describe('SearchIndex.fromSearchDocuments', () => {
       category: '',
       href: section.anchor ? `${href}#${section.anchor}` : href,
       id: `${id}#${section.anchor}`,
+      searchBoost: 1,
       searchPriority,
       subtitle: section.subtitle,
       text: section.text,
@@ -933,6 +938,7 @@ describe('SearchIndex.fromSearchDocuments', () => {
       category: '',
       href: '/config#configuration',
       id: '/docs/config.mdx#configuration',
+      searchBoost: 1,
       searchPriority: 1,
       subtitle: '',
       text: ' Config setup guide.',
@@ -945,6 +951,7 @@ describe('SearchIndex.fromSearchDocuments', () => {
       category: '',
       href: '/advanced#configuration',
       id: '/docs/advanced.mdx#configuration',
+      searchBoost: 1,
       searchPriority: 10,
       subtitle: '',
       text: ' Advanced configuration options.',
@@ -966,11 +973,12 @@ describe('SearchIndex.fromSearchDocuments', () => {
     expect(results[0]?.score).toBeGreaterThan(results[1]?.score ?? 0)
   })
 
-  it('boosts shallow paths over deep paths', () => {
-    const shallowDoc: SearchDocuments.Document = {
+  it('boosts documents with higher searchBoost', () => {
+    const lowerBoostDoc: SearchDocuments.Document = {
       category: '',
       href: '/getting-started',
       id: '/docs/getting-started.mdx#getting-started',
+      searchBoost: 1,
       searchPriority: undefined,
       subtitle: '',
       text: ' Quick start guide.',
@@ -979,10 +987,11 @@ describe('SearchIndex.fromSearchDocuments', () => {
       type: 'page',
     }
 
-    const deepDoc: SearchDocuments.Document = {
+    const higherBoostDoc: SearchDocuments.Document = {
       category: '',
       href: '/tempo/guides/getting-started',
       id: '/docs/tempo/guides/getting-started.mdx#getting-started',
+      searchBoost: 1.2,
       searchPriority: undefined,
       subtitle: '',
       text: ' Tempo quick start guide.',
@@ -991,21 +1000,22 @@ describe('SearchIndex.fromSearchDocuments', () => {
       type: 'page',
     }
 
-    const index = SearchIndex.fromSearchDocuments([deepDoc, shallowDoc])
+    const index = SearchIndex.fromSearchDocuments([lowerBoostDoc, higherBoostDoc])
     const { search: searchOptions } = config
 
     const results = index.search('getting started', searchOptions)
 
-    expect(results[0]?.id).toBe('/docs/getting-started.mdx#getting-started')
-    expect(results[1]?.id).toBe('/docs/tempo/guides/getting-started.mdx#getting-started')
+    expect(results[0]?.id).toBe('/docs/tempo/guides/getting-started.mdx#getting-started')
+    expect(results[1]?.id).toBe('/docs/getting-started.mdx#getting-started')
     expect(results[0]?.score).toBeGreaterThan(results[1]?.score ?? 0)
   })
 
-  it('combines searchPriority and path depth boosts', () => {
-    const shallowLowPriority: SearchDocuments.Document = {
+  it('combines searchPriority and searchBoost', () => {
+    const lowPriorityHighBoost: SearchDocuments.Document = {
       category: '',
       href: '/config',
       id: '/docs/config.mdx#config',
+      searchBoost: 1.2,
       searchPriority: 1,
       subtitle: '',
       text: ' Configuration guide.',
@@ -1014,10 +1024,11 @@ describe('SearchIndex.fromSearchDocuments', () => {
       type: 'page',
     }
 
-    const deepHighPriority: SearchDocuments.Document = {
+    const highPriorityLowerBoost: SearchDocuments.Document = {
       category: '',
       href: '/api/v2/config',
       id: '/docs/api/v2/config.mdx#config',
+      searchBoost: 0.5,
       searchPriority: 5,
       subtitle: '',
       text: ' API v2 configuration.',
@@ -1026,15 +1037,11 @@ describe('SearchIndex.fromSearchDocuments', () => {
       type: 'page',
     }
 
-    const index = SearchIndex.fromSearchDocuments([shallowLowPriority, deepHighPriority])
+    const index = SearchIndex.fromSearchDocuments([lowPriorityHighBoost, highPriorityLowerBoost])
     const { search: searchOptions } = config
 
     const results = index.search('config', searchOptions)
 
-    // Both have same title match, but different boosts
-    // shallow (depth=1): priority=1, depthBoost=1/1=1, total=1
-    // deep (depth=3): priority=5, depthBoost=1/3≈0.33, total≈1.67
-    // Deep high-priority should still win due to higher priority
     expect(results[0]?.id).toBe('/docs/api/v2/config.mdx#config')
   })
 
@@ -1078,6 +1085,7 @@ Authentication is mentioned here too.
             "authentication",
           ],
           "score": 5.1263386837208,
+          "searchBoost": 1,
           "subtitle": "",
           "terms": [
             "authentication",
@@ -1100,6 +1108,7 @@ Authentication is mentioned here too.
             "authentication",
           ],
           "score": 0.5321245436660768,
+          "searchBoost": 1,
           "subtitle": "",
           "terms": [
             "authentication",
@@ -1156,6 +1165,7 @@ Creates a new user.
             "authentication",
           ],
           "score": 11.679997038529015,
+          "searchBoost": 1,
           "subtitle": "",
           "terms": [
             "authentication",
@@ -1186,6 +1196,7 @@ Creates a new user.
             "users",
           ],
           "score": 7.529393948443696,
+          "searchBoost": 1,
           "subtitle": "",
           "terms": [
             "users",
@@ -1214,6 +1225,7 @@ Creates a new user.
             "users",
           ],
           "score": 5.35416915897831,
+          "searchBoost": 1,
           "subtitle": "",
           "terms": [
             "users",
@@ -1245,6 +1257,7 @@ Creates a new user.
             "jwt",
           ],
           "score": 3.5139206265791856,
+          "searchBoost": 1,
           "subtitle": "",
           "terms": [
             "jwt",
@@ -1296,6 +1309,7 @@ Use \`getUserById\` to fetch a user.
             "user",
           ],
           "score": 1.8612463059286608,
+          "searchBoost": 1,
           "subtitle": "",
           "terms": [
             "user",
@@ -1330,6 +1344,7 @@ Use \`getUserById\` to fetch a user.
             "create",
           ],
           "score": 1.3677741391122615,
+          "searchBoost": 1,
           "subtitle": "",
           "terms": [
             "create",
@@ -1374,6 +1389,7 @@ Configure the application settings.
             "configration",
           ],
           "score": 0.7212600530755363,
+          "searchBoost": 1,
           "subtitle": "",
           "terms": [
             "configuration",
@@ -1419,6 +1435,7 @@ Install the package.
             "inst",
           ],
           "score": 0.8261755719936428,
+          "searchBoost": 1,
           "subtitle": "",
           "terms": [
             "installation",
@@ -1451,6 +1468,68 @@ Use \`@noErrorsCutted\` to cut output.
     const results = index.search('@noErr', searchOptions)
     expect(results.length).toBeGreaterThan(0)
     expect(results[0]?.['text']).toContain('noErrors')
+  })
+})
+
+describe('SearchDocuments.fromConfig', () => {
+  it('assigns stronger boosts to earlier sidebar items', async () => {
+    const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vocs-search-order-'))
+    fs.mkdirSync(path.join(rootDir, 'src/pages/guides'), { recursive: true })
+    fs.writeFileSync(
+      path.join(rootDir, 'src/pages/guides/first.mdx'),
+      '# First Guide\n\nShared ranking content.\n',
+    )
+    fs.writeFileSync(
+      path.join(rootDir, 'src/pages/guides/second.mdx'),
+      '# Second Guide\n\nShared ranking content.\n',
+    )
+
+    const testConfig = Config.define({
+      rootDir,
+      sidebar: [
+        { text: 'First Guide', link: '/guides/first' },
+        { text: 'Second Guide', link: '/guides/second' },
+      ],
+    })
+
+    const docs = await Search.SearchDocuments.fromConfig(testConfig)
+    const first = docs.find((doc) => doc.href === '/guides/first#first-guide')
+    const second = docs.find((doc) => doc.href === '/guides/second#second-guide')
+
+    expect(first?.searchBoost).toBeGreaterThan(second?.searchBoost ?? 0)
+  })
+
+  it('assigns stronger boosts to parent pages than nested children', async () => {
+    const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vocs-search-depth-'))
+    fs.mkdirSync(path.join(rootDir, 'src/pages/guide/payments'), { recursive: true })
+    fs.writeFileSync(
+      path.join(rootDir, 'src/pages/guide/payments/index.mdx'),
+      '# Payments\n\nShared ranking content.\n',
+    )
+    fs.writeFileSync(
+      path.join(rootDir, 'src/pages/guide/payments/transfer-memos.mdx'),
+      '# Transfer Memos\n\nShared ranking content.\n',
+    )
+
+    const testConfig = Config.define({
+      rootDir,
+      sidebar: [
+        {
+          text: 'Payments',
+          collapsed: true,
+          items: [
+            { text: 'Overview', link: '/guide/payments' },
+            { text: 'Transfer Memos', link: '/guide/payments/transfer-memos' },
+          ],
+        },
+      ],
+    })
+
+    const docs = await Search.SearchDocuments.fromConfig(testConfig)
+    const parent = docs.find((doc) => doc.href === '/guide/payments#payments')
+    const child = docs.find((doc) => doc.href === '/guide/payments/transfer-memos#transfer-memos')
+
+    expect(parent?.searchBoost).toBeGreaterThan(child?.searchBoost ?? 0)
   })
 })
 

@@ -30,6 +30,8 @@ export namespace SearchDocuments {
     href: string
     /** Unique document ID (file path + anchor) */
     id: string
+    /** Computed boost factor from sidebar hierarchy and ordering */
+    searchBoost: number
     /** Search priority (higher = more important, undefined = default) */
     searchPriority: number | undefined
     /** Subtitle from heading (e.g., "# Title [Subtitle]") */
@@ -51,6 +53,7 @@ export namespace SearchDocuments {
     const pagesDirPath = path.resolve(config.rootDir, config.srcDir, config.pagesDir)
     const pages = await fs.promises.readdir(pagesDirPath, { recursive: true })
     const mdxPages = pages.filter((p) => p.endsWith('.md') || p.endsWith('.mdx'))
+    const sidebarRankMap = buildSidebarRankMap(config.sidebar)
 
     const allDocuments: Document[] = []
     const taskRunner = TaskRunner.create(50)
@@ -70,11 +73,13 @@ export namespace SearchDocuments {
             .replace(/^$/, '/') || '/'
 
         const category = findCategory(href, config.topNav)
+        const searchBoost = getSearchBoost(href, sidebarRankMap)
 
         const documents = sections.map((section) => ({
           category,
           href: section.anchor ? `${href}#${section.anchor}` : href,
           id: `${filePath}#${section.anchor}`,
+          searchBoost,
           searchPriority,
           subtitle: section.subtitle,
           text: section.text,
@@ -97,6 +102,7 @@ export namespace SearchDocuments {
   export function extractExternalLinks(config: Config.Config): Document[] {
     const documents: Document[] = []
     const seenHrefs = new Set<string>()
+    const sidebarRankMap = buildSidebarRankMap(config.sidebar)
 
     for (const item of TopNav.flatten(config.topNav)) {
       if (!Path.isExternal(item.link) || seenHrefs.has(item.link)) continue
@@ -105,6 +111,7 @@ export namespace SearchDocuments {
         category: item.parent ?? '',
         href: item.link,
         id: `nav:topnav:${item.link}`,
+        searchBoost: getSearchBoost(item.link, sidebarRankMap),
         searchPriority: 2,
         subtitle: '',
         text: '',
@@ -128,6 +135,7 @@ export namespace SearchDocuments {
           category: '',
           href: item.link,
           id: `nav:sidebar:${item.link}`,
+          searchBoost: getSearchBoost(item.link, sidebarRankMap),
           searchPriority: 2,
           subtitle: '',
           text: '',
@@ -256,6 +264,8 @@ export namespace SearchIndex {
       .replace(/^\//, '/')
 
     const category = SearchDocuments.findCategory(href, config.topNav)
+    const sidebarRankMap = buildSidebarRankMap(config.sidebar)
+    const searchBoost = getSearchBoost(href, sidebarRankMap)
     const newIds: string[] = []
 
     for (const section of sections) {
@@ -265,6 +275,7 @@ export namespace SearchIndex {
         category,
         href: section.anchor ? `${href}#${section.anchor}` : href,
         id,
+        searchBoost,
         searchPriority,
         subtitle: section.subtitle,
         text: section.text,
@@ -284,6 +295,75 @@ export namespace SearchIndex {
       previousIds?: string[]
     }
   }
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// Sidebar ranking
+
+type SidebarRank = {
+  depth: number
+  order: number
+}
+
+/**
+ * Traverse the configured sidebar once and assign a stable rank to each linked page.
+ * Shallower pages receive a stronger boost, while earlier siblings win within the same depth.
+ */
+function buildSidebarRankMap(sidebar: Config.Config['sidebar']): Map<string, SidebarRank> {
+  const rankMap = new Map<string, SidebarRank>()
+  if (!sidebar) return rankMap
+
+  const sections: Sidebar.SidebarItem[][] = Array.isArray(sidebar)
+    ? [sidebar]
+    : Object.values(sidebar).map((value) => (Array.isArray(value) ? value : value.items))
+
+  let order = 0
+  for (const items of sections) order = walkSidebarItems(items, 0, order, rankMap)
+
+  return rankMap
+}
+
+function walkSidebarItems(
+  items: Sidebar.SidebarItem[],
+  depth: number,
+  order: number,
+  rankMap: Map<string, SidebarRank>,
+): number {
+  for (const item of items) {
+    if (item.link) {
+      const rank = { depth, order }
+      const existing = rankMap.get(item.link)
+      if (!existing || isBetterSidebarRank(rank, existing)) rankMap.set(item.link, rank)
+      order += 1
+    }
+
+    if (item.items) order = walkSidebarItems(item.items, depth + 1, order, rankMap)
+  }
+
+  return order
+}
+
+function isBetterSidebarRank(a: SidebarRank, b: SidebarRank): boolean {
+  if (a.depth !== b.depth) return a.depth < b.depth
+  return a.order < b.order
+}
+
+function getSearchBoost(href: string, sidebarRankMap: Map<string, SidebarRank>): number {
+  const pageHref = href.split('#')[0] ?? href
+  const sidebarRank = sidebarRankMap.get(pageHref)
+  if (sidebarRank) return getSidebarRankBoost(sidebarRank, sidebarRankMap.size)
+  return getPathDepthBoost(pageHref)
+}
+
+function getSidebarRankBoost(rank: SidebarRank, totalLinks: number): number {
+  const depthBoost = 1 / (rank.depth + 1)
+  const orderBoost = 1 + (Math.max(totalLinks - rank.order - 1, 0) / Math.max(totalLinks, 1)) * 0.2
+  return depthBoost * orderBoost
+}
+
+function getPathDepthBoost(href: string): number {
+  const depth = href.split('/').filter(Boolean).length || 1
+  return 1 / depth
 }
 
 ////////////////////////////////////////////////////////////////////////////////
